@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>grave-dns — DNS Security Analyser</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hero">
+    <img src="assets/banner.svg" alt="grave-dns" class="banner" />
+    <p class="tagline">Paste your DNS records. Get a grade. Bury the weak spots.</p>
+    <p class="privacy">Runs 100% in your browser — records are analysed locally, no lookups are performed.</p>
+  </header>
+
+  <main>
+    <section class="inputs">
+      <label>
+        <span>SPF (TXT)</span>
+        <textarea id="spf" rows="2" spellcheck="false">v=spf1 include:_spf.google.com ~all</textarea>
+      </label>
+      <label>
+        <span>DMARC (TXT at _dmarc)</span>
+        <textarea id="dmarc" rows="2" spellcheck="false">v=DMARC1; p=none; rua=mailto:dmarc@example.com</textarea>
+      </label>
+      <label>
+        <span>DKIM (selector TXT)</span>
+        <textarea id="dkim" rows="3" spellcheck="false">v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC7examplekeymaterialonlyforademonstrationpurposesonlydonotuse</textarea>
+      </label>
+      <label>
+        <span>CAA</span>
+        <textarea id="caa" rows="1" spellcheck="false"></textarea>
+      </label>
+      <label>
+        <span>MX</span>
+        <textarea id="mx" rows="2" spellcheck="false">10 mail.example.com.</textarea>
+      </label>
+      <button id="analyse" type="button">Analyse records</button>
+    </section>
+
+    <section class="results" id="results" hidden>
+      <div class="grade-card">
+        <div class="grade" id="grade">–</div>
+        <div>
+          <div class="score" id="score"></div>
+          <div class="verdict" id="verdict"></div>
+        </div>
+      </div>
+      <div id="issues"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>grave-dns by Lavish Gangwar (MrVempiree) — companion to takeover-check. Analysis of pasted records only.</p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
