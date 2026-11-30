@@ -6,7 +6,7 @@ const LOOKUP_MECHANISMS = ["include", "a", "mx", "ptr", "exists", "redirect"];
 export function parseSPF(record) {
   const issues = [];
   const result = { present: false, mechanisms: [], all: null, lookups: 0, issues };
-  if (!record || !record.trim()) {
+  if (typeof record !== "string" || !record.trim()) {
     issues.push({
       severity: "critical",
       title: "No SPF record",
@@ -96,7 +96,7 @@ export function parseSPF(record) {
 export function parseDMARC(record) {
   const issues = [];
   const result = { present: false, policy: null, pct: 100, rua: null, issues };
-  if (!record || !record.trim()) {
+  if (typeof record !== "string" || !record.trim()) {
     issues.push({
       severity: "high",
       title: "No DMARC record",
@@ -158,7 +158,7 @@ export function parseDMARC(record) {
 export function parseDKIM(record) {
   const issues = [];
   const result = { present: false, keyBits: null, testing: false, issues };
-  if (!record || !record.trim()) {
+  if (typeof record !== "string" || !record.trim()) {
     issues.push({
       severity: "medium",
       title: "No DKIM record provided",
@@ -209,7 +209,7 @@ export function parseDKIM(record) {
 export function parseCAA(record) {
   const issues = [];
   const result = { present: false, issuers: [], issues };
-  if (!record || !record.trim()) {
+  if (typeof record !== "string" || !record.trim()) {
     issues.push({
       severity: "low",
       title: "No CAA record",
@@ -235,7 +235,7 @@ export function parseCAA(record) {
 export function parseMX(record) {
   const issues = [];
   const result = { present: false, hosts: [], issues };
-  if (!record || !record.trim()) {
+  if (typeof record !== "string" || !record.trim()) {
     issues.push({
       severity: "info",
       title: "No MX records provided",

@@ -114,3 +114,23 @@ test("gradeFor boundaries", () => {
   assert.equal(gradeFor(50), "D");
   assert.equal(gradeFor(49), "F");
 });
+
+test("non-string input no longer throws in any parser", () => {
+  // Regression: every parser used to call record.trim() unguarded, so a
+  // number, object, array or null threw TypeError. Non-strings are now
+  // treated the same as a missing record.
+  const parsers = [parseSPF, parseDMARC, parseDKIM, parseCAA, parseMX];
+  for (const parse of parsers) {
+    for (const bad of [123, {}, [], null, undefined, true]) {
+      const r = parse(bad);
+      assert.equal(r.present, false, `${parse.name}(${String(bad)})`);
+      assert.ok(r.issues.length >= 1, `${parse.name} reports the missing record`);
+    }
+  }
+});
+
+test("analyze tolerates non-string record values", () => {
+  const out = analyze({ spf: 42, dmarc: null, dkim: {}, caa: [], mx: 0 });
+  assert.equal(out.grade, "F");
+  assert.ok(out.issues.length >= 5);
+});
