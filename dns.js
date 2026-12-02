@@ -3,16 +3,49 @@
 
 const LOOKUP_MECHANISMS = ["include", "a", "mx", "ptr", "exists", "redirect"];
 
+function describeReceived(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  return typeof value; // "number", "boolean", "object", ...
+}
+
+/**
+ * Shared input check for the five parsers. Returns the issue to report
+ * when `record` cannot be analysed, or null when it is a non-empty string.
+ * null / undefined / "" mean "not provided" and keep the "No X record"
+ * issue; any other non-string (number, object, array, boolean) is an
+ * "invalid input" issue — previously it was misreported as a missing
+ * record, e.g. a numeric SPF value produced a critical "No SPF record".
+ */
+function inputProblem(record, missingIssue, label) {
+  if (typeof record !== "string") {
+    if (record === null || record === undefined) return missingIssue;
+    return {
+      severity: "high",
+      title: `Invalid ${label} input`,
+      detail: `Expected pasted ${label} record text, got ${describeReceived(record)}. The record was not analysed.`,
+      fix: "Paste the record as text, or leave it blank when the domain publishes none.",
+    };
+  }
+  if (!record.trim()) return missingIssue;
+  return null;
+}
+
 export function parseSPF(record) {
   const issues = [];
   const result = { present: false, mechanisms: [], all: null, lookups: 0, issues };
-  if (typeof record !== "string" || !record.trim()) {
-    issues.push({
+  const problem = inputProblem(
+    record,
+    {
       severity: "critical",
       title: "No SPF record",
       detail: "The domain publishes no SPF record, so receivers cannot verify which servers may send mail for it.",
       fix: 'Publish a TXT record at the domain root, e.g. "v=spf1 include:_spf.example.com -all", listing every legitimate sender.',
-    });
+    },
+    "SPF",
+  );
+  if (problem) {
+    issues.push(problem);
     return result;
   }
   const text = record.trim().replace(/^"|"$/g, "");
@@ -96,13 +129,18 @@ export function parseSPF(record) {
 export function parseDMARC(record) {
   const issues = [];
   const result = { present: false, policy: null, pct: 100, rua: null, issues };
-  if (typeof record !== "string" || !record.trim()) {
-    issues.push({
+  const problem = inputProblem(
+    record,
+    {
       severity: "high",
       title: "No DMARC record",
       detail: "Without DMARC, receivers have no policy for mail that fails SPF/DKIM alignment, and you get no spoofing reports.",
       fix: 'Publish a TXT record at _dmarc, e.g. "v=DMARC1; p=none; rua=mailto:dmarc@example.com", then tighten the policy over time.',
-    });
+    },
+    "DMARC",
+  );
+  if (problem) {
+    issues.push(problem);
     return result;
   }
   result.present = true;
@@ -157,14 +195,19 @@ export function parseDMARC(record) {
 
 export function parseDKIM(record) {
   const issues = [];
-  const result = { present: false, keyBits: null, testing: false, issues };
-  if (typeof record !== "string" || !record.trim()) {
-    issues.push({
+  const result = { present: false, keyBits: null, keyType: null, testing: false, issues };
+  const problem = inputProblem(
+    record,
+    {
       severity: "medium",
       title: "No DKIM record provided",
       detail: "No DKIM public key was pasted. Unsigned mail relies on SPF alone and fails DMARC alignment when forwarded.",
       fix: "Enable DKIM signing at your mail provider and publish the selector TXT record it gives you.",
-    });
+    },
+    "DKIM",
+  );
+  if (problem) {
+    issues.push(problem);
     return result;
   }
   result.present = true;
@@ -183,15 +226,33 @@ export function parseDKIM(record) {
     });
     return result;
   }
-  // Rough RSA key-size estimate from base64 length (1024-bit ≈ 216 chars, 2048-bit ≈ 392 chars).
-  const approxBytes = Math.floor((key.length * 3) / 4);
-  result.keyBits = approxBytes >= 250 ? 2048 : approxBytes >= 120 ? 1024 : 512;
-  if (result.keyBits < 2048) {
+  // The k= tag says which algorithm the key is for (RFC 6376; default rsa).
+  // Ed25519 keys are ~256-bit by design and ~88 base64 chars when published
+  // — grading one by RSA length put it in the "512-bit" bucket and flagged
+  // a perfectly good key as weak. Only RSA keys are length-graded.
+  const keyType = (tags.k || "rsa").toLowerCase();
+  result.keyType = keyType;
+  if (keyType === "ed25519") {
+    result.keyBits = null;
+  } else if (keyType === "rsa") {
+    // Rough RSA key-size estimate from base64 length (1024-bit ≈ 216 chars, 2048-bit ≈ 392 chars).
+    const approxBytes = Math.floor((key.length * 3) / 4);
+    result.keyBits = approxBytes >= 250 ? 2048 : approxBytes >= 120 ? 1024 : 512;
+    if (result.keyBits < 2048) {
+      issues.push({
+        severity: result.keyBits <= 512 ? "high" : "medium",
+        title: `DKIM key looks like ${result.keyBits}-bit RSA`,
+        detail: "RSA keys below 2048-bit are considered weak and some receivers penalise them.",
+        fix: "Rotate to a 2048-bit RSA DKIM key.",
+      });
+    }
+  } else {
+    result.keyBits = null;
     issues.push({
-      severity: result.keyBits <= 512 ? "high" : "medium",
-      title: `DKIM key looks like ${result.keyBits}-bit`,
-      detail: "Keys below 2048-bit are considered weak and some receivers penalise them.",
-      fix: "Rotate to a 2048-bit DKIM key.",
+      severity: "medium",
+      title: `Unrecognised DKIM key type (k=${tags.k})`,
+      detail: "The k= tag is neither rsa nor ed25519, so the key cannot be graded; receivers may ignore the record.",
+      fix: "Publish the key with k=rsa (2048-bit) or k=ed25519.",
     });
   }
   if ((tags.t || "").toLowerCase().includes("y")) {
@@ -209,13 +270,18 @@ export function parseDKIM(record) {
 export function parseCAA(record) {
   const issues = [];
   const result = { present: false, issuers: [], issues };
-  if (typeof record !== "string" || !record.trim()) {
-    issues.push({
+  const problem = inputProblem(
+    record,
+    {
       severity: "low",
       title: "No CAA record",
       detail: "Without CAA, any certificate authority may issue certificates for this domain.",
       fix: 'Add a CAA record restricting issuance, e.g. 0 issue "letsencrypt.org", plus iodef for violation reports.',
-    });
+    },
+    "CAA",
+  );
+  if (problem) {
+    issues.push(problem);
     return result;
   }
   result.present = true;
@@ -235,13 +301,18 @@ export function parseCAA(record) {
 export function parseMX(record) {
   const issues = [];
   const result = { present: false, hosts: [], issues };
-  if (typeof record !== "string" || !record.trim()) {
-    issues.push({
+  const problem = inputProblem(
+    record,
+    {
       severity: "info",
       title: "No MX records provided",
       detail: "No MX data was pasted. If this domain never receives mail, that is fine — consider a null MX (0 .) to say so explicitly.",
       fix: "If the domain sends but never receives mail, publish a null MX record: 0 .",
-    });
+    },
+    "MX",
+  );
+  if (problem) {
+    issues.push(problem);
     return result;
   }
   result.present = true;
@@ -263,6 +334,34 @@ export function gradeFor(score) {
 }
 
 export function analyze(records) {
+  // analyze(null) used to throw (records.spf on null). A non-object is not
+  // a set of missing records — report it as invalid input instead of
+  // inventing "No SPF record" style findings. Score 0 / grade F here means
+  // "no analysis could run", and the single issue says so.
+  if (!records || typeof records !== "object" || Array.isArray(records)) {
+    const sections = {
+      spf: parseSPF(undefined),
+      dmarc: parseDMARC(undefined),
+      dkim: parseDKIM(undefined),
+      caa: parseCAA(undefined),
+      mx: parseMX(undefined),
+    };
+    for (const section of Object.values(sections)) section.issues.length = 0;
+    return {
+      sections,
+      issues: [
+        {
+          record: "INPUT",
+          severity: "high",
+          title: "Invalid input",
+          detail: `analyze() expects an object of pasted records, e.g. { spf, dmarc, dkim, caa, mx } — got ${describeReceived(records)}. No records were analysed.`,
+          fix: "Pass an object mapping record names to pasted record strings.",
+        },
+      ],
+      score: 0,
+      grade: "F",
+    };
+  }
   const sections = {
     spf: parseSPF(records.spf),
     dmarc: parseDMARC(records.dmarc),

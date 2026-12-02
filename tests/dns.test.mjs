@@ -134,3 +134,49 @@ test("analyze tolerates non-string record values", () => {
   assert.equal(out.grade, "F");
   assert.ok(out.issues.length >= 5);
 });
+
+test("DKIM ed25519 key is not misgraded as a weak 512-bit RSA key", () => {
+  // A real Ed25519 DKIM key publishes ~88 base64 chars; the old code
+  // bucketed purely by length and flagged it high as "512-bit".
+  const ed = "v=DKIM1; k=ed25519; p=" + "A".repeat(88);
+  const r = parseDKIM(ed);
+  assert.equal(r.present, true);
+  assert.equal(r.keyType, "ed25519");
+  assert.equal(r.keyBits, null);
+  assert.equal(r.issues.length, 0);
+  // Default k= is rsa, so a short key with no k= tag is still flagged.
+  const noTag = "v=DKIM1; p=" + "A".repeat(88);
+  const r2 = parseDKIM(noTag);
+  assert.equal(r2.keyType, "rsa");
+  assert.equal(r2.keyBits, 512);
+  assert.ok(r2.issues.some((i) => /512-bit RSA/.test(i.title)));
+  // Unknown k= values are reported, not silently length-graded.
+  const weird = parseDKIM("v=DKIM1; k=dsa; p=" + "A".repeat(88));
+  assert.equal(weird.keyBits, null);
+  assert.ok(weird.issues.some((i) => /Unrecognised DKIM key type/.test(i.title)));
+});
+
+test("non-string record values are 'invalid input', not 'missing record'", () => {
+  const r = parseSPF(42);
+  assert.equal(r.present, false);
+  assert.ok(r.issues.some((i) => /Invalid SPF input/.test(i.title)));
+  assert.ok(!r.issues.some((i) => /No SPF record/.test(i.title)));
+  const out = analyze({ spf: 42, dmarc: null, dkim: {}, caa: [], mx: 0 });
+  assert.ok(out.issues.some((i) => i.record === "SPF" && /Invalid SPF input/.test(i.title)));
+  assert.ok(out.issues.some((i) => i.record === "DKIM" && /Invalid DKIM input/.test(i.title)));
+  // null / undefined / "" still mean "not provided" (missing-record issue).
+  assert.ok(parseSPF(null).issues.some((i) => /No SPF record/.test(i.title)));
+  assert.ok(parseSPF("").issues.some((i) => /No SPF record/.test(i.title)));
+});
+
+test("analyze(null) and other non-objects return an invalid-input result instead of throwing", () => {
+  for (const bad of [null, undefined, 42, "v=spf1 -all", [], true]) {
+    const out = analyze(bad);
+    assert.equal(out.score, 0);
+    assert.equal(out.grade, "F");
+    assert.equal(out.issues.length, 1);
+    assert.equal(out.issues[0].record, "INPUT");
+    assert.match(out.issues[0].title, /Invalid input/);
+    assert.ok(!out.issues.some((i) => /No SPF record/.test(i.title)));
+  }
+});

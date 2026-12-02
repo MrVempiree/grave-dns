@@ -12,7 +12,7 @@ grave-dns is a client-side DNS security analyser. Paste the SPF, DMARC, DKIM, CA
 
 - **SPF** — `+all` flagged critical, `?all`/`~all` graded, missing `all` mechanism, deprecated `ptr`, and the RFC 7208 limit of 10 DNS lookups (counted for you).
 - **DMARC** — policy strength (`none` → `quarantine` → `reject`), `pct` coverage, and missing aggregate reporting (`rua`).
-- **DKIM** — key-size estimate from the public key (1024-bit flagged, 2048-bit passes), revoked/empty keys, and testing mode (`t=y`).
+- **DKIM** — RSA key-size estimate from the public key (1024-bit flagged, 2048-bit passes); Ed25519 keys (`k=ed25519`) are recognised by the `k=` tag and not length-graded as RSA, revoked/empty keys, and testing mode (`t=y`).
 - **CAA** — whether certificate issuance is restricted to named CAs.
 - **MX** — mail exchanger presence, with a null-MX hint for send-only domains.
 
